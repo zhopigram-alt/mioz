@@ -38,9 +38,9 @@ public class MainActivity extends Activity {
     private WebView web;
     private SharedPreferences prefs;
     private final ExecutorService pool = Executors.newCachedThreadPool();
-    private static final String MODEL_NAME = "Hy-MT3-1.8B-Q4_K_M.gguf";
-    private static final String MODEL_URL = "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/" + MODEL_NAME;
-    private static final long MODEL_MIN_BYTES = 1_300_000_000L;
+    private static final String MODEL_NAME = "Hy-MT3-7B-Q4_K_M.gguf";
+    private static final String MODEL_URL = "https://huggingface.co/tencent/Hy-MT3-7B-GGUF/resolve/main/" + MODEL_NAME;
+    private static final long MODEL_MIN_BYTES = 5_000_000_000L;
     private volatile boolean cancelDownload = false;
     private volatile boolean downloading = false;
     private volatile int currentJob = 0;
@@ -124,7 +124,7 @@ public class MainActivity extends Activity {
         File part = new File(target.getPath() + ".part");
         if (target.exists() && target.length() >= MODEL_MIN_BYTES) { progress(target.length(), target.length()); return; }
         long have = part.exists() ? part.length() : 0;
-        if (target.getParentFile().getUsableSpace() < 1_600_000_000L - have) throw new Exception("جای خالی گوشی کافی نیست، حدود 1.6 گیگابایت لازمه");
+        if (target.getParentFile().getUsableSpace() < 5_400_000_000L - have) throw new Exception("جای خالی گوشی کافی نیست، حدود 5.5 گیگابایت لازمه");
 
         String url = MODEL_URL;
         HttpURLConnection c = null;

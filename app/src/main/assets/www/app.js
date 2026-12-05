@@ -173,17 +173,17 @@ const gb = n => (n / 1e9).toFixed(2);
 function modelInfo() { try { return JSON.parse(A.modelInfo()); } catch { return {}; } }
 function drawModel(info = modelInfo(), dl) {
   const ready = info.ready, busyDl = info.downloading || !!dl;
-  const total = dl ? dl.total : 1.35e9, have = dl ? dl.done : info.bytes || 0;
+  const total = dl ? dl.total : 5.15e9, have = dl ? dl.done : info.bytes || 0;
   $('modelState').textContent = ready ? '✅ مدل آماده‌ست' : busyDl ? `در حال دانلود ${gb(have)} از ${gb(total)} گیگابایت`
     : have ? `دانلود نیمه‌کاره (${gb(have)} گیگابایت)` : 'مدل دانلود نشده';
   $('bar').classList.toggle('hidden', ready || !have);
   $('bar').firstElementChild.style.width = Math.min(100, have / total * 100) + '%';
   $('dlModel').classList.toggle('hidden', ready);
-  $('dlModel').textContent = busyDl ? 'توقف دانلود' : have ? 'ادامه دانلود' : 'دانلود مدل (1.35 گیگابایت)';
+  $('dlModel').textContent = busyDl ? 'توقف دانلود' : have ? 'ادامه دانلود' : 'دانلود مدل (5.15 گیگابایت)';
   $('rmModel').classList.toggle('hidden', !ready && !have);
   const warn = [];
-  if (info.ramGb && info.ramGb < 3.5) warn.push(`رم گوشی ${info.ramGb.toFixed(1)} گیگابایته. برای این مدل حداقل 4 گیگابایت پیشنهاد میشه و ممکنه برنامه بسته بشه`);
-  if (!ready && info.freeGb && info.freeGb < 1.7) warn.push('جای خالی گوشی کمتر از 1.7 گیگابایته');
+  if (info.ramGb && info.ramGb < 7) warn.push(`رم گوشی ${info.ramGb.toFixed(1)} گیگابایته. برای این مدل حداقل 8 گیگابایت پیشنهاد میشه و ممکنه برنامه بسته بشه`);
+  if (!ready && info.freeGb && info.freeGb < 5.6) warn.push('جای خالی گوشی کمتر از 5.6 گیگابایته');
   $('ramWarn').textContent = warn.join('\n'); $('ramWarn').classList.toggle('hidden', !warn.length);
 }
 handlers[0] = (type, data) => {
@@ -193,7 +193,7 @@ handlers[0] = (type, data) => {
 };
 $('dlModel').onclick = () => {
   if (!A) return;
-  if (modelInfo().downloading) { A.cancelDownload(); } else { A.downloadModel(); setTimeout(() => drawModel(modelInfo(), { done: modelInfo().bytes || 0, total: 1.35e9 }), 300); }
+  if (modelInfo().downloading) { A.cancelDownload(); } else { A.downloadModel(); setTimeout(() => drawModel(modelInfo(), { done: modelInfo().bytes || 0, total: 5.15e9 }), 300); }
 };
 $('rmModel').onclick = () => { if (A && confirm('مدل آفلاین حذف بشه؟')) { A.deleteModel(); drawModel(); } };
 
