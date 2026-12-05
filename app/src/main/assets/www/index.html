@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; connect-src 'self' file:; img-src 'self' file: data:">
+<title>Madridnews</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <img src="logo.jpg" alt="Madrid TV Show">
+  <div><h1 dir="ltr">Madridnews</h1><p id="net">مترجم خبر مادرید تی‌وی شو</p></div>
+  <button class="icon" id="openSettings" aria-label="تنظیمات">⚙️</button>
+</header>
+
+<main>
+  <div class="segment" id="engine">
+    <button data-v="auto" class="on">خودکار</button>
+    <button data-v="online">آنلاین</button>
+    <button data-v="offline">آفلاین</button>
+  </div>
+
+  <div class="chips" id="lang">
+    <button data-v="auto" class="on">تشخیص زبان</button>
+    <button data-v="en">انگلیسی</button>
+    <button data-v="es">اسپانیایی</button>
+    <button data-v="ar">عربی</button>
+    <button data-v="zh">چینی</button>
+    <button data-v="hi">هندی</button>
+    <button data-v="fr">فرانسوی</button>
+  </div>
+  <div class="chips" id="mode">
+    <button data-v="auto" class="on">قالب خودکار</button>
+    <button data-v="news">خبر</button>
+    <button data-v="interview">مصاحبه</button>
+    <button data-v="stats">آمار</button>
+    <button data-v="story">استوری</button>
+    <button data-v="post">پست</button>
+  </div>
+
+  <section class="card">
+    <textarea id="input" dir="auto" rows="7" placeholder="متن خبر رو اینجا بذار"></textarea>
+    <div class="row">
+      <button class="soft" id="paste">📋 چسبوندن</button>
+      <button class="soft" id="clear">پاک کردن</button>
+      <label class="check"><input type="checkbox" id="combine"> ترکیبشون کن</label>
+    </div>
+  </section>
+
+  <button class="primary" id="go">ترجمه کن</button>
+
+  <section class="card hidden" id="result">
+    <div class="badge" id="badge"></div>
+    <textarea id="output" dir="rtl" rows="10" aria-label="خروجی"></textarea>
+    <div class="row">
+      <button class="gold" id="copy">کپی</button>
+      <button class="soft" id="share">ارسال به تلگرام</button>
+      <button class="soft online-only" id="newTitle">تیتر جدید</button>
+    </div>
+  </section>
+
+  <details class="card" id="historyBox"><summary>تاریخچه</summary><div id="history"></div></details>
+</main>
+
+<dialog id="settings">
+  <h2>تنظیمات</h2>
+  <label>سرویس آنلاین
+    <select id="provider"><option value="gemini">Google Gemini</option><option value="custom">سرویس دلخواه (سازگار با OpenAI)</option></select>
+  </label>
+  <label>کلید API<input id="key" type="password" dir="ltr" autocomplete="off"></label>
+  <label>مدل<input id="model" dir="ltr"></label>
+  <label id="urlBox">آدرس کامل chat/completions<input id="url" dir="ltr" placeholder="https://.../v1/chat/completions"></label>
+  <h3>بسته‌های آفلاین</h3>
+  <p class="hint">هر زبان رو یک بار با اینترنت دانلود کن</p>
+  <div class="chips wrap" id="packs"></div>
+  <details><summary>ویرایش پرامپت</summary>
+    <textarea id="prompt" rows="10" dir="rtl"></textarea>
+    <button class="soft" id="resetPrompt">برگشت به پرامپت اصلی</button>
+  </details>
+  <button class="primary" id="saveSettings">ذخیره</button>
+</dialog>
+
+<div id="toast" role="status"></div>
+<script src="prompt.js"></script>
+<script src="rules.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

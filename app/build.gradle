@@ -1,0 +1,34 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "com.madridtvshow.madridnews"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.madridtvshow.madridnews"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    // Fixed key so new builds install over old ones without losing settings
+    signingConfigs {
+        debug {
+            storeFile file("madridnews.keystore")
+            storePassword "madridnews"
+            keyAlias "madridnews"
+            keyPassword "madridnews"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "com.google.mlkit:translate:17.0.3"
+    implementation "com.google.mlkit:language-id:17.0.6"
+}
