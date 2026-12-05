@@ -1,40 +1,36 @@
 package com.madridtvshow.madridnews;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.os.Bundle;
+import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
-import com.google.mlkit.common.model.DownloadConditions;
-import com.google.mlkit.common.model.RemoteModelManager;
-import com.google.mlkit.nl.languageid.LanguageIdentification;
-import com.google.mlkit.nl.translate.TranslateLanguage;
-import com.google.mlkit.nl.translate.TranslateRemoteModel;
-import com.google.mlkit.nl.translate.Translation;
-import com.google.mlkit.nl.translate.Translator;
-import com.google.mlkit.nl.translate.TranslatorOptions;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.RandomAccessFile;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -42,7 +38,11 @@ public class MainActivity extends Activity {
     private WebView web;
     private SharedPreferences prefs;
     private final ExecutorService pool = Executors.newCachedThreadPool();
-    private final Map<String, Translator> translators = new HashMap<>();
+    private static final String MODEL_NAME = "Hy-MT3-1.8B-Q4_K_M.gguf";
+    private static final String MODEL_URL = "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/" + MODEL_NAME;
+    private static final long MODEL_MIN_BYTES = 1_300_000_000L;
+    private volatile boolean cancelDownload = false;
+    private volatile boolean downloading = false;
     private volatile int currentJob = 0;
     private String sharedText = "";
 
@@ -93,7 +93,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         currentJob++;
-        for (Translator t : translators.values()) t.close();
+        Hy.stop();
+        cancelDownload = true;
         pool.shutdownNow();
         super.onDestroy();
     }
@@ -107,16 +108,77 @@ public class MainActivity extends Activity {
         js("onNative(" + job + "," + JSONObject.quote(type) + "," + JSONObject.quote(data == null ? "" : data) + ")");
     }
 
-    private Translator translator(String from) {
-        Translator t = translators.get(from);
-        if (t == null) {
-            t = Translation.getClient(new TranslatorOptions.Builder()
-                    .setSourceLanguage(from)
-                    .setTargetLanguage(TranslateLanguage.PERSIAN)
-                    .build());
-            translators.put(from, t);
+    private File modelFile() {
+        File dir = getExternalFilesDir(null);
+        if (dir == null) dir = getFilesDir();
+        return new File(dir, MODEL_NAME);
+    }
+
+    private void progress(long done, long total) {
+        emit(0, "dl", "{\"done\":" + done + ",\"total\":" + total + "}");
+    }
+
+    /** Resumable download that follows redirects by hand so the Range header survives */
+    private void fetchModel() throws Exception {
+        File target = modelFile();
+        File part = new File(target.getPath() + ".part");
+        if (target.exists() && target.length() >= MODEL_MIN_BYTES) { progress(target.length(), target.length()); return; }
+        long have = part.exists() ? part.length() : 0;
+        if (target.getParentFile().getUsableSpace() < 1_600_000_000L - have) throw new Exception("جای خالی گوشی کافی نیست، حدود 1.6 گیگابایت لازمه");
+
+        String url = MODEL_URL;
+        HttpURLConnection c = null;
+        for (int hop = 0; hop < 6; hop++) {
+            if (!url.startsWith("https://")) throw new Exception("آدرس دانلود امن نیست");
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(30000);
+            if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
+            int status = c.getResponseCode();
+            if (status >= 300 && status < 400) {
+                url = new URL(new URL(url), c.getHeaderField("Location")).toString();
+                c.disconnect();
+                c = null;
+                continue;
+            }
+            break;
         }
-        return t;
+        if (c == null) throw new Exception("تغییر مسیرهای دانلود زیاد بود");
+        try {
+            int status = c.getResponseCode();
+            if (status == 416) { part.delete(); throw new Exception("فایل نیمه‌کاره خراب بود، دوباره دانلود رو بزن"); }
+            if (status != 200 && status != 206) throw new Exception("سرور دانلود جواب نداد (" + status + ")");
+            if (status == 200) have = 0;   // server ignored Range
+            long total;
+            String range = c.getHeaderField("Content-Range");
+            if (status == 206 && range != null && range.contains("/")) total = Long.parseLong(range.substring(range.indexOf('/') + 1).trim());
+            else total = c.getContentLengthLong() + have;
+            if (total < MODEL_MIN_BYTES) throw new Exception("اندازه فایل دریافتی درست نیست");
+
+            try (InputStream in = c.getInputStream(); RandomAccessFile out = new RandomAccessFile(part, "rw")) {
+                out.setLength(have);
+                out.seek(have);
+                byte[] buf = new byte[1 << 16];
+                long last = 0;
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    if (cancelDownload) { emit(0, "dlcancel", ""); return; }
+                    out.write(buf, 0, n);
+                    have += n;
+                    long now = System.currentTimeMillis();
+                    if (now - last > 400) { progress(have, total); last = now; }
+                }
+            }
+            if (have != total) throw new Exception("دانلود ناقص موند، دوباره بزن تا ادامه پیدا کنه");
+            byte[] magic = new byte[4];
+            try (RandomAccessFile r = new RandomAccessFile(part, "r")) { r.readFully(magic); }
+            if (!new String(magic, StandardCharsets.US_ASCII).equals("GGUF")) { part.delete(); throw new Exception("فایل دریافتی مدل نیست، دوباره دانلود کن"); }
+            if (!part.renameTo(target)) throw new Exception("ذخیره فایل مدل انجام نشد");
+            progress(total, total);
+        } finally {
+            c.disconnect();
+        }
     }
 
     private class Bridge {
@@ -217,51 +279,96 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void detect(final int job, final String text) {
-            LanguageIdentification.getClient().identifyLanguage(text)
-                    .addOnSuccessListener(code -> emit(job, "lang", code))
-                    .addOnFailureListener(e -> emit(job, "error", "تشخیص زبان انجام نشد"));
-        }
-
-        @JavascriptInterface
-        public void download(final int job, final String from) {
-            runOnUiThread(() -> translator(from)
-                    .downloadModelIfNeeded(new DownloadConditions.Builder().build())
-                    .addOnSuccessListener(v -> emit(job, "downloaded", from))
-                    .addOnFailureListener(e -> emit(job, "error", "دانلود بسته زبان انجام نشد: " + e.getMessage())));
-        }
-
-        /** Reports which language models are already on the device */
-        @JavascriptInterface
-        public void models(final int job) {
-            RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel.class)
-                    .addOnSuccessListener(set -> {
-                        JSONArray a = new JSONArray();
-                        for (TranslateRemoteModel m : set) a.put(m.getLanguage());
-                        emit(job, "models", a.toString());
-                    });
-        }
-
-        /** Translates a JSON array of strings fully on-device */
-        @JavascriptInterface
-        public void offline(final int job, final String from, final String jsonArray) {
+        public void bars(final String color, final boolean lightBackground) {
             runOnUiThread(() -> {
                 try {
-                    next(job, translator(from), new JSONArray(jsonArray), new JSONArray(), 0);
+                    int c = Color.parseColor(color);
+                    getWindow().setStatusBarColor(c);
+                    getWindow().setNavigationBarColor(c);
+                    web.setBackgroundColor(c);
+                    int f = web.getRootView().getSystemUiVisibility();
+                    f = lightBackground ? f | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : f & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        f = lightBackground ? f | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : f & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    }
+                    web.getRootView().setSystemUiVisibility(f);
+                } catch (Exception ignored) { }
+            });
+        }
+
+        /** JSON: {ready, bytes, downloading, ramGb, freeGb} */
+        @JavascriptInterface
+        public String modelInfo() {
+            File f = modelFile();
+            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+            ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
+            File part = new File(f.getPath() + ".part");
+            long have = f.exists() ? f.length() : part.exists() ? part.length() : 0;
+            try {
+                return new JSONObject().put("ready", f.exists() && f.length() >= MODEL_MIN_BYTES)
+                        .put("bytes", have).put("downloading", downloading)
+                        .put("ramGb", mi.totalMem / 1e9).put("freeGb", f.getParentFile().getUsableSpace() / 1e9).toString();
+            } catch (JSONException e) { return "{}"; }
+        }
+
+        @JavascriptInterface
+        public void downloadModel() {
+            if (downloading) return;
+            downloading = true;
+            cancelDownload = false;
+            pool.execute(() -> {
+                try { fetchModel(); }
+                catch (Exception e) { emit(0, "dlerror", String.valueOf(e.getMessage())); }
+                finally { downloading = false; }
+            });
+        }
+
+        @JavascriptInterface
+        public void cancelDownload() { cancelDownload = true; }
+
+        @JavascriptInterface
+        public void deleteModel() {
+            Hy.stop();
+            Hy.unload();
+            modelFile().delete();
+            new File(modelFile().getPath() + ".part").delete();
+        }
+
+        @JavascriptInterface
+        public void stopOffline() { Hy.stop(); }
+
+        /** Offline translation. Events: loading, chunk, done (data = result code), error */
+        @JavascriptInterface
+        public void offline(final int job, final String prompt) {
+            currentJob = job;
+            pool.execute(() -> {
+                try {
+                    File f = modelFile();
+                    if (!f.exists() || f.length() < MODEL_MIN_BYTES) {
+                        emit(job, "error", "مدل آفلاین هنوز دانلود نشده، از تنظیمات دانلودش کن");
+                        return;
+                    }
+                    Hy.start(getApplicationInfo().nativeLibraryDir);
+                    if (!Hy.isLoaded()) {
+                        emit(job, "loading", "");
+                        int r = Hy.load(f.getPath());
+                        if (r != 0) {
+                            emit(job, "error", r == 1
+                                    ? "فایل مدل خراب یا ناقصه، حذفش کن و دوباره دانلود کن"
+                                    : "حافظه (RAM) گوشی برای اجرای این مدل کافی نیست");
+                            return;
+                        }
+                    }
+                    int code = Hy.translate(prompt, 1024, bytes -> emit(job, "chunk", new String(bytes, StandardCharsets.UTF_8)));
+                    String[] why = {"", "ترجمه این بخش نصفه موند", "", "مدل لود نشده", "این بخش برای مدل خیلی طولانیه، متن رو کوتاه‌تر کن", "قالب مدل شناخته نشد", "اجرای مدل با خطا مواجه شد"};
+                    if (code == 0 || code == 2) emit(job, code == 0 ? "done" : "cancel", "");
+                    else emit(job, "error", why[Math.min(code, 6)]);
+                } catch (UnsatisfiedLinkError e) {
+                    emit(job, "error", "موتور آفلاین روی این گوشی بارگذاری نشد: " + e.getMessage());
                 } catch (Exception e) {
                     emit(job, "error", String.valueOf(e.getMessage()));
                 }
             });
-        }
-
-        private void next(int job, Translator t, JSONArray in, JSONArray out, int i) {
-            if (i >= in.length()) {
-                emit(job, "offline", out.toString());
-                return;
-            }
-            t.translate(in.optString(i))
-                    .addOnSuccessListener(r -> { out.put(r); next(job, t, in, out, i + 1); })
-                    .addOnFailureListener(e -> emit(job, "error", "بسته آفلاین این زبان رو از تنظیمات دانلود کن"));
         }
 
         private String readAll(InputStream in) {

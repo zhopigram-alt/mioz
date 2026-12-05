@@ -1,6 +1,5 @@
 const $ = id => document.getElementById(id);
 const A = window.Android;
-const LANGS = { en: 'انگلیسی', es: 'اسپانیایی', ar: 'عربی', zh: 'چینی', hi: 'هندی', fr: 'فرانسوی' };
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const HINTS = { news: 'قالب خبر', interview: 'قالب مصاحبه', stats: 'قالب آمار', story: 'قالب استوری اینستاگرام', post: 'قالب پست اینستاگرام' };
@@ -9,35 +8,29 @@ const store = {
   get(k) { try { return A ? A.load(k) : localStorage.getItem(k) || ''; } catch { return ''; } },
   set(k, v) { try { A ? A.save(k, v) : localStorage.setItem(k, v); } catch {} }
 };
-const pick = { engine: store.get('engine') || 'auto', lang: 'auto', mode: 'auto' };
+const pick = { engine: store.get('engine') || 'auto', mode: 'auto' };
 let seq = Date.now() % 100000, active = null;
 const handlers = {};
 
 function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('show'), 4000);
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('show'), 4200);
 }
 window.onNative = (id, type, data) => handlers[id] && handlers[id](type, data);
 
-// One-shot native call that resolves with the first reply
-function ask(fn) {
-  return new Promise((resolve, reject) => {
-    const id = ++seq;
-    handlers[id] = (type, data) => { delete handlers[id]; type === 'error' ? reject(new Error(data)) : resolve(data); };
-    if (active) active.cancels.push(() => { delete handlers[id]; reject(new Error('cancel')); });
-    fn(id);
-  });
+// ---------- pickers ----------
+const engineBox = $('engine');
+function paintEngine() {
+  const buttons = [...engineBox.querySelectorAll('button')];
+  buttons.forEach(b => b.classList.toggle('on', b.dataset.v === pick.engine));
+  engineBox.style.setProperty('--idx', Math.max(0, buttons.findIndex(b => b.dataset.v === pick.engine)));
 }
-
-for (const group of ['engine', 'lang', 'mode']) {
-  const box = $(group);
-  const paint = () => box.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === pick[group]));
-  box.onclick = e => {
-    const v = e.target.dataset.v; if (!v) return;
-    pick[group] = v; paint(); if (group === 'engine') store.set('engine', v);
-  };
-  paint();
-}
+engineBox.onclick = e => { const v = e.target.dataset.v; if (v) { pick.engine = v; store.set('engine', v); paintEngine(); } };
+paintEngine();
+$('mode').onclick = e => {
+  const v = e.target.dataset.v; if (!v) return;
+  pick.mode = v; $('mode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+};
 
 function settings() {
   const provider = store.get('provider') || 'gemini';
@@ -50,6 +43,7 @@ function settings() {
   };
 }
 
+// ---------- online ----------
 function online(userText, onText) {
   const s = settings();
   if (!s.key || !s.model || !s.url) return Promise.reject(new Error('اول کلید API و مدل رو تو تنظیمات وارد کن'));
@@ -68,27 +62,41 @@ function online(userText, onText) {
   });
 }
 
-async function offline(text) {
-  let from = pick.lang;
-  if (from === 'auto') from = (await ask(id => A.detect(id, text))).split('-')[0];
-  if (!LANGS[from]) throw new Error('زبان متن تشخیص داده نشد، خودت انتخابش کن');
-  const p = Rules.plan(text, pick.mode);
-  const parts = [p.head, ...p.lines];
-  const run = async list => JSON.parse(await ask(id => A.offline(id, from, JSON.stringify(list))));
-  const guarded = parts.map(Rules.protect);
-  const first = await run(guarded.map(g => g.text));
-  const done = first.map((t, i) => Rules.restore(t, guarded[i].map));
-  // If a name token got damaged, translate that line again without tokens so nothing is lost
-  const bad = done.map((d, i) => d.ok ? -1 : i).filter(i => i >= 0);
-  if (bad.length) (await run(bad.map(i => parts[i]))).forEach((t, k) => done[bad[k]] = { text: t });
-  const [head, ...lines] = done.map(d => d.text);
-  return Rules.render(p, head, lines);
+// ---------- offline (Hy-MT3 on the phone) ----------
+// Each part (title, paragraph, answer...) is translated on its own so the channel template stays intact
+function offlinePart(prompt, onText) {
+  return new Promise((resolve, reject) => {
+    const id = ++seq; let out = '';
+    handlers[id] = (type, data) => {
+      if (type === 'loading') { $('badge').textContent = 'در حال آماده‌سازی مدل، بار اول چند ثانیه طول میکشه'; return; }
+      if (type === 'chunk') { out += data; onText(out); return; }
+      delete handlers[id];
+      if (type === 'done') resolve(out.trim());
+      else reject(new Error(type === 'cancel' ? 'cancel' : data));
+    };
+    active.cancels.push(() => { delete handlers[id]; A.stopOffline(); reject(new Error('cancel')); });
+    A.offline(id, prompt);
+  });
 }
 
-function show(text, badge) {
+async function offline(text) {
+  const p = Rules.plan(text, pick.mode);
+  const parts = [p.head, ...p.lines];
+  const done = parts.map(() => '');
+  const paint = () => show(Rules.render(p, done[0], done.slice(1)), 'در حال ترجمه آفلاین', true);
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i]) continue;
+    done[i] = await offlinePart(Rules.offlinePrompt(parts[i]), t => { done[i] = t; paint(); });
+    paint();
+  }
+  return Rules.render(p, done[0], done.slice(1));
+}
+
+// ---------- screen ----------
+function show(text, badge, live) {
   $('result').classList.remove('hidden');
   $('output').value = text;
-  $('badge').textContent = badge;
+  $('badge').textContent = badge; $('badge').classList.toggle('live', !!live);
 }
 function busy(on) {
   $('go').classList.toggle('busy', on);
@@ -104,16 +112,16 @@ async function translate() {
   active = { cancels: [] }; busy(true);
   const start = performance.now();
   const time = () => ((performance.now() - start) / 1000).toFixed(1) + ' ثانیه';
-  let engine = pick.engine;
+  let engine = pick.engine, note = '';
   if (engine === 'auto') engine = navigator.onLine && settings().key ? 'online' : 'offline';
   try {
-    let out, note = '';
+    let out;
     if (engine === 'online') {
       const hints = [];
       if (pick.mode !== 'auto') hints.push(HINTS[pick.mode] + ' رو اجرا کن');
       if ($('combine').checked) hints.push('این متن‌ها رو ترکیبشون کن');
       const request = (hints.length ? 'دستور من: ' + hints.join('، ') + '\n\nمتن:\n' : '') + text;
-      show('', 'در حال ترجمه آنلاین');
+      show('', 'در حال ترجمه آنلاین', true);
       try {
         out = Rules.clean(await online(request, t => { $('output').value = t; }));
       } catch (e) {
@@ -123,13 +131,14 @@ async function translate() {
     }
     if (engine === 'offline') {
       if ($('combine').checked) toast('ترکیب خبرها فقط تو حالت آنلاین انجام میشه');
+      show('', 'در حال ترجمه آفلاین', true);
       out = await offline(text);
     }
-    const label = engine === 'online' ? 'آنلاین' : note + 'آفلاین (Google Translate)، قبل از انتشار بازبینی کن';
-    show(out, label + ' • ' + time());
+    show(out, (engine === 'online' ? 'آنلاین' : note + 'آفلاین (Hy-MT3)، قبل از انتشار بازبینی کن') + ' • ' + time());
     addHistory(out);
   } catch (e) {
     if (e.message !== 'cancel') toast(e.message);
+    $('badge').classList.remove('live');
     if (!$('output').value) $('result').classList.add('hidden');
     else $('badge').textContent = '⚠️ این خروجی ناقصه';
   }
@@ -159,23 +168,36 @@ function drawHistory() {
   }));
 }
 
-async function drawPacks() {
-  let have = [];
-  if (A) have = JSON.parse(await ask(id => A.models(id)));
-  $('packs').replaceChildren(...Object.entries(LANGS).map(([code, name]) => {
-    const b = document.createElement('button'); b.type = 'button';
-    const ready = have.includes('fa') && (have.includes(code) || code === 'en');
-    b.textContent = (ready ? '✅ ' : '⬇️ ') + name; b.classList.toggle('on', ready);
-    b.onclick = async () => {
-      if (!A) return;
-      b.textContent = '⏳ ' + name;
-      try { await ask(id => A.download(id, code)); toast('بسته ' + name + ' آماده‌ست'); } catch (e) { toast(e.message); }
-      drawPacks();
-    };
-    return b;
-  }));
+// ---------- offline model download ----------
+const gb = n => (n / 1e9).toFixed(2);
+function modelInfo() { try { return JSON.parse(A.modelInfo()); } catch { return {}; } }
+function drawModel(info = modelInfo(), dl) {
+  const ready = info.ready, busyDl = info.downloading || !!dl;
+  const total = dl ? dl.total : 1.35e9, have = dl ? dl.done : info.bytes || 0;
+  $('modelState').textContent = ready ? '✅ مدل آماده‌ست' : busyDl ? `در حال دانلود ${gb(have)} از ${gb(total)} گیگابایت`
+    : have ? `دانلود نیمه‌کاره (${gb(have)} گیگابایت)` : 'مدل دانلود نشده';
+  $('bar').classList.toggle('hidden', ready || !have);
+  $('bar').firstElementChild.style.width = Math.min(100, have / total * 100) + '%';
+  $('dlModel').classList.toggle('hidden', ready);
+  $('dlModel').textContent = busyDl ? 'توقف دانلود' : have ? 'ادامه دانلود' : 'دانلود مدل (1.35 گیگابایت)';
+  $('rmModel').classList.toggle('hidden', !ready && !have);
+  const warn = [];
+  if (info.ramGb && info.ramGb < 3.5) warn.push(`رم گوشی ${info.ramGb.toFixed(1)} گیگابایته. برای این مدل حداقل 4 گیگابایت پیشنهاد میشه و ممکنه برنامه بسته بشه`);
+  if (!ready && info.freeGb && info.freeGb < 1.7) warn.push('جای خالی گوشی کمتر از 1.7 گیگابایته');
+  $('ramWarn').textContent = warn.join('\n'); $('ramWarn').classList.toggle('hidden', !warn.length);
 }
+handlers[0] = (type, data) => {
+  if (type === 'dl') { const d = JSON.parse(data); drawModel(modelInfo(), d); if (d.done >= d.total) drawModel(); }
+  else if (type === 'dlerror') { toast(data); drawModel(); }
+  else if (type === 'dlcancel') drawModel();
+};
+$('dlModel').onclick = () => {
+  if (!A) return;
+  if (modelInfo().downloading) { A.cancelDownload(); } else { A.downloadModel(); setTimeout(() => drawModel(modelInfo(), { done: modelInfo().bytes || 0, total: 1.35e9 }), 300); }
+};
+$('rmModel').onclick = () => { if (A && confirm('مدل آفلاین حذف بشه؟')) { A.deleteModel(); drawModel(); } };
 
+// ---------- dialogs ----------
 function fillProvider() {
   const p = $('provider').value;
   $('key').value = store.get('key_' + p);
@@ -185,7 +207,7 @@ function fillProvider() {
 $('openSettings').onclick = () => {
   $('provider').value = settings().provider; fillProvider();
   $('url').value = store.get('url'); $('prompt').value = settings().prompt;
-  $('settings').showModal(); drawPacks();
+  $('settings').showModal(); if (A) drawModel();
 };
 $('provider').onchange = fillProvider;
 $('resetPrompt').onclick = () => { $('prompt').value = window.DEFAULT_PROMPT; };
@@ -196,6 +218,10 @@ $('saveSettings').onclick = () => {
   store.set('prompt', $('prompt').value.trim() === window.DEFAULT_PROMPT.trim() ? '' : $('prompt').value);
   $('settings').close(); toast('ذخیره شد');
 };
+Look.mount($('lookBox'));
+$('openLook').onclick = () => $('look').showModal();
+$('closeLook').onclick = () => $('look').close();
+
 $('go').onclick = translate;
 $('newTitle').onclick = newTitle;
 $('paste').onclick = async () => {

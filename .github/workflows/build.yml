@@ -17,7 +17,10 @@ jobs:
         with:
           gradle-version: "8.9"
       - run: node tests/test.js
-      - run: gradle assembleDebug --no-daemon
+      - name: Fetch llama.cpp (pinned version)
+        run: sh app/src/main/cpp/fetch-llama.sh
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: Madridnews-APK

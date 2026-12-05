@@ -4,3 +4,5 @@ app/build/
 local.properties
 .idea/
 *.apk
+app/src/main/cpp/llama.cpp/
+.cxx/

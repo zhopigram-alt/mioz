@@ -2,34 +2,31 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; connect-src 'self' file:; img-src 'self' file: data:">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07142e">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; connect-src 'self' file:; img-src 'self' file: data:; style-src 'self' file: 'unsafe-inline'">
 <title>Madridnews</title>
 <link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <header>
   <img src="logo.jpg" alt="Madrid TV Show">
-  <div><h1 dir="ltr">Madridnews</h1><p id="net">مترجم خبر مادرید تی‌وی شو</p></div>
-  <button class="icon" id="openSettings" aria-label="تنظیمات">⚙️</button>
+  <div><h1 dir="ltr">Madridnews</h1><p>مترجم خبر مادرید تی‌وی شو</p></div>
+  <div class="tools">
+    <button class="icon" id="openLook" aria-label="ظاهر برنامه">🎨</button>
+    <button class="icon" id="openSettings" aria-label="تنظیمات">⚙️</button>
+  </div>
 </header>
 
 <main>
   <div class="segment" id="engine">
+    <i class="thumb"></i>
     <button data-v="auto" class="on">خودکار</button>
     <button data-v="online">آنلاین</button>
     <button data-v="offline">آفلاین</button>
   </div>
 
-  <div class="chips" id="lang">
-    <button data-v="auto" class="on">تشخیص زبان</button>
-    <button data-v="en">انگلیسی</button>
-    <button data-v="es">اسپانیایی</button>
-    <button data-v="ar">عربی</button>
-    <button data-v="zh">چینی</button>
-    <button data-v="hi">هندی</button>
-    <button data-v="fr">فرانسوی</button>
-  </div>
   <div class="chips" id="mode">
     <button data-v="auto" class="on">قالب خودکار</button>
     <button data-v="news">خبر</button>
@@ -40,7 +37,7 @@
   </div>
 
   <section class="card">
-    <textarea id="input" dir="auto" rows="7" placeholder="متن خبر رو اینجا بذار"></textarea>
+    <textarea id="input" dir="auto" rows="7" placeholder="متن خبر رو به هر زبانی اینجا بذار"></textarea>
     <div class="row">
       <button class="soft" id="paste">📋 چسبوندن</button>
       <button class="soft" id="clear">پاک کردن</button>
@@ -56,27 +53,44 @@
     <div class="row">
       <button class="gold" id="copy">کپی</button>
       <button class="soft" id="share">ارسال به تلگرام</button>
-      <button class="soft online-only" id="newTitle">تیتر جدید</button>
+      <button class="soft" id="newTitle">تیتر جدید</button>
     </div>
   </section>
 
   <details class="card" id="historyBox"><summary>تاریخچه</summary><div id="history"></div></details>
 </main>
 
+<dialog id="look">
+  <h2>ظاهر برنامه</h2>
+  <div id="lookBox"></div>
+  <button class="primary" id="closeLook">تموم</button>
+</dialog>
+
 <dialog id="settings">
   <h2>تنظیمات</h2>
-  <label>سرویس آنلاین
+  <h3>ترجمه آنلاین</h3>
+  <label>سرویس
     <select id="provider"><option value="gemini">Google Gemini</option><option value="custom">سرویس دلخواه (سازگار با OpenAI)</option></select>
   </label>
   <label>کلید API<input id="key" type="password" dir="ltr" autocomplete="off"></label>
   <label>مدل<input id="model" dir="ltr"></label>
   <label id="urlBox">آدرس کامل chat/completions<input id="url" dir="ltr" placeholder="https://.../v1/chat/completions"></label>
-  <h3>بسته‌های آفلاین</h3>
-  <p class="hint">هر زبان رو یک بار با اینترنت دانلود کن</p>
-  <div class="chips wrap" id="packs"></div>
-  <details><summary>ویرایش پرامپت</summary>
+
+  <h3>ترجمه آفلاین (Hy-MT3 1.8B)</h3>
+  <div class="model">
+    <div id="modelState">در حال بررسی</div>
+    <div class="bar hidden" id="bar"><i></i></div>
+    <div class="warn hidden" id="ramWarn"></div>
+    <div class="row">
+      <button class="gold" id="dlModel">دانلود مدل (1.35 گیگابایت)</button>
+      <button class="soft hidden" id="rmModel">حذف مدل</button>
+    </div>
+    <p class="hint">بهتره با وای‌فای دانلود کنی. دانلود از وسط ادامه پیدا میکنه</p>
+  </div>
+
+  <details><summary>ویرایش پرامپت آنلاین</summary>
     <textarea id="prompt" rows="10" dir="rtl"></textarea>
-    <button class="soft" id="resetPrompt">برگشت به پرامپت اصلی</button>
+    <div class="row"><button class="soft" id="resetPrompt">برگشت به پرامپت اصلی</button></div>
   </details>
   <button class="primary" id="saveSettings">ذخیره</button>
 </dialog>

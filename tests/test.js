@@ -5,11 +5,11 @@ assert.strictEqual(R.clean('او می‌گوید «۷۰» گل.'), 'او میگ�
 assert.strictEqual(R.colloquial('او می‌خواهد تیم را ترک کند.'), 'او میخواد تیم رو ترک کند');
 assert.strictEqual(R.colloquial('ایران و استان'), 'ایران و استان');
 
-const g = R.protect('Mbappe and Tchouaméni met Rodrygo, not Rodri, at Camp Nou. Various.');
-assert.deepStrictEqual([...g.map].sort(), ['کیلیان امباپه','اورلین شوامنی','رودریگو','رودری','اسپاتیفای نیوکمپ'].map(x => x === 'کیلیان امباپه' ? 'کیلیان امباپه' : x).sort());
-assert.ok(g.text.includes('Various'));
-assert.ok(R.restore(g.text, g.map).ok);
-assert.ok(!R.restore('lost', g.map).ok);
+const gl = R.glossary('Mbappe and Tchouaméni met Rodrygo at Camp Nou, Various, and a Release Clause');
+assert.deepStrictEqual(gl.map(x => x[1]).sort(), ['اسپاتیفای نیوکمپ','اورلین شوامنی','بند فسخ','رودریگو','کیلیان امباپه'].sort());
+assert.deepStrictEqual(R.glossary('Fede Valverde and rodri').map(x => x[1]).sort(), ['رودری','فدریکو والورده','فده'].sort());
+assert.ok(R.offlinePrompt('Rodri signs').includes('Rodri = رودری'));
+assert.ok(R.offlinePrompt('Hello').endsWith('Hello'));
 
 assert.strictEqual(R.findSource('Real Madrid want him. [@MarcaNews]\n🔗 Madrid Xtra (@MadridXtra)').source, '');
 assert.strictEqual(R.findSource('🚨 Fabrizio Romano: Real Madrid are interested.').source, 'فابریتزیو رومانو 🏅');

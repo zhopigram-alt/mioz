@@ -46,25 +46,33 @@
   NAMES.forEach(([en, fa, ...alias]) => [en, ...alias].forEach(t => TERMS.push([t, fa])));
   TERMS.sort((a, b) => b[0].length - a[0].length);
 
-  // Swap known names for tokens so the translation engine cannot misspell them
-  function protect(text) {
-    const map = [];
-    for (const [term, fa] of TERMS) {
-      // VAR, Fede and Trent stay case-sensitive to avoid matching ordinary words
+  const TERMS_FOOTBALL = [
+    ['Transfer Window','پنجره نقل‌وانتقالات'],['Permanent Transfer','انتقال دائمی'],['Release Clause','بند فسخ'],['Buy-back Clause','بند بازخرید'],
+    ['Add-ons','پاداش‌ها یا بندهای متغیر'],['Contract Extension','تمدید قرارداد'],['Medical Tests','تست‌های پزشکی'],['Starting XI','ترکیب اصلی'],
+    ['Clean Sheet','کلین‌شیت'],['Hat-trick','هت‌تریک'],['Interested in','علاقه‌مند به جذب'],['Close to Signing','نزدیک به امضا'],['Initial Contact','تماس اولیه'],
+    ['Negotiations','مذاکرات'],['Monitoring','زیر نظر گرفتن'],['Loan','انتقال قرضی'],['Injury','مصدومیت']
+  ];
+
+  // Spellings from the guidelines that appear in the text, handed to the offline model as a glossary
+  function glossary(text) {
+    const hits = [];
+    for (const [term, fa] of [...TERMS, ...TERMS_FOOTBALL]) {
       const re = /^(VAR|Fede|Fidi|Trent)$/.test(term)
-        ? new RegExp('(?<![\\p{L}\\d])' + term + '(?![\\p{L}\\d])', 'gu') : termRegex(term, 'gu');
-      text = text.replace(re, () => { map.push(fa); return 'ZX' + (map.length - 1) + 'Q'; });
+        ? new RegExp('(?<![\\p{L}\\d])' + term + '(?![\\p{L}\\d])', 'u') : termRegex(term, 'u');
+      if (re.test(text) && !hits.some(h => h[1] === fa)) hits.push([term, fa]);
     }
-    return { text, map };
+    return hits;
   }
-  function restore(text, map) {
-    let ok = true;
-    map.forEach((fa, i) => {
-      const re = new RegExp('Z\\s?X\\s?' + i + '\\s?Q', 'gi');
-      if (!re.test(text)) ok = false;
-      text = text.replace(re, fa);
-    });
-    return { text, ok };
+
+  // Instruction for the offline Hy-MT3 model (kept short: the full channel prompt does not fit a phone)
+  function offlinePrompt(text) {
+    const g = glossary(text).map(([en, fa]) => en + ' = ' + fa).join(' ; ');
+    return 'Translate the following text into Persian (Farsi), in very casual spoken everyday Persian, the way people talk on a Telegram football channel. ' +
+      'Not formal and not bookish. Write verbs joined together like میخواد، میکنه، میشه، میگه، میتونه and use رو instead of را. ' +
+      'Keep the exact meaning, do not add or drop anything, and do not strengthen or weaken certainty (interest is not agreement, talks are not a deal). ' +
+      'Use Western digits for numbers and no quotation marks. ' +
+      (g ? 'Use exactly these spellings: ' + g + '. ' : '') +
+      'Note that you should only output the translated result without any additional explanation:\n\n' + text;
   }
 
   // Source detection only looks at attribution positions, never invents one
@@ -148,6 +156,6 @@
       .filter(Boolean).join('\n');
   }
 
-  const api = { protect, restore, findSource, clean, colloquial, plan, render };
+  const api = { glossary, offlinePrompt, findSource, clean, colloquial, plan, render };
   if (typeof module !== 'undefined') module.exports = api; else root.Rules = api;
 })(this);
